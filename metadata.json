@@ -1,0 +1,6 @@
+{
+  "name": "Équilibre - Santé & Bien-être Mental",
+  "description": "Application mobile de santé mentale et bien-être : suivi des émotions, relaxation, journal sécurisé, assistant IA bienveillant et soutien d'urgence.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
