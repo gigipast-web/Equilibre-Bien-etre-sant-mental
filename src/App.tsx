@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { EmergencyModal } from './components/EmergencyModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { getLanguageMeta, getTranslations } from './i18n/translations';
 
 // Screens
@@ -25,8 +26,25 @@ import {
 } from './data/initialData';
 import { resolveBackgroundTheme } from './data/wallpapers';
 
+const VALID_TABS: ActiveTab[] = [
+  'home',
+  'mood',
+  'relaxation',
+  'journal',
+  'chat',
+  'stats',
+  'challenges',
+  'profile',
+];
+
+function getInitialTab(): ActiveTab {
+  if (typeof window === 'undefined') return 'home';
+  const param = new URLSearchParams(window.location.search).get('tab') as ActiveTab | null;
+  return param && VALID_TABS.includes(param) ? param : 'home';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialTab);
   const [isEmergencyOpen, setIsEmergencyOpen] = useState(false);
   const [isMobileFrame, setIsMobileFrame] = useState(false);
   const [wallpaperFailed, setWallpaperFailed] = useState(false);
@@ -337,6 +355,7 @@ export default function App() {
         t={t}
       />
 
+      <OfflineIndicator />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { UserProfile } from '../../types';
 import { COMPANION_VOICES } from '../../data/initialData';
 import { WEEKLY_LANDSCAPES, getWeeklyLandscape } from '../../data/wallpapers';
 import { FULL_UI_LANGUAGE_CODES, TranslationStrings, WORLD_LANGUAGES } from '../../i18n/translations';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 interface ProfileScreenProps {
   userProfile: UserProfile;
@@ -477,9 +478,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </div>
 
+      <PWAInstallButton />
+
       {/* Creator / Brand Attribution */}
       <div className="bg-white/92 backdrop-blur-md rounded-[28px] px-6 py-4 border border-white shadow-xs flex items-center justify-center gap-2.5 text-center">
-        <Heart className="w-4 h-4 text-rose-600 fill-rose-200 shrink-0" />
+        <div className="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200/80 flex items-center justify-center shrink-0">
+          <Heart className="w-4 h-4 text-rose-600 fill-rose-200" />
+        </div>
         <p className="text-xs font-semibold text-slate-900">
           Une application de <span className="font-bold text-[#0369A1] tracking-wide">L'ESCAPADE DE JOS</span>
         </p>

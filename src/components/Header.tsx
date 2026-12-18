@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Heart, Flame, Smartphone, User } from 'lucide-react';
 import { UserProfile, ActiveTab } from '../types';
 import { TranslationStrings } from '../i18n/translations';
+import equilibreLogo from '../assets/images/equilibre_logo_emblem_1797598853755.jpg';
 
 interface HeaderProps {
   userProfile: UserProfile;
@@ -22,16 +23,30 @@ export const Header: React.FC<HeaderProps> = ({
   setIsMobileFrame,
   t,
 }) => {
+  const [logoFailed, setLogoFailed] = useState(false);
+
   return (
     <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200/70 px-3 sm:px-4 py-2.5 shadow-xs">
       <div className="max-w-5xl mx-auto flex flex-col gap-2">
         {/* Top Row: Logo + Équilibre + Santé & Bien-être Mental */}
         <div
           onClick={() => setActiveTab('home')}
-          className="flex items-center justify-center sm:justify-start gap-2.5 cursor-pointer group select-none min-w-0"
+          className="flex items-center justify-center sm:justify-start gap-3 cursor-pointer group select-none min-w-0"
         >
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0369A1] to-[#65A30D] flex items-center justify-center text-white shadow-md shadow-blue-100 group-hover:scale-105 transition-transform shrink-0">
-            <Heart className="w-4 h-4 fill-white text-white" />
+          <div className="w-11 h-11 rounded-2xl overflow-hidden bg-gradient-to-tr from-[#FAF4E8] to-[#F3EADF] border border-amber-200/80 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform shrink-0">
+            {!logoFailed ? (
+              <img
+                src={equilibreLogo}
+                alt="Logo Équilibre"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="w-full h-full object-cover scale-125"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-tr from-[#0369A1] to-[#65A30D] flex items-center justify-center text-white">
+                <Heart className="w-5 h-5 fill-white text-white" />
+              </div>
+            )}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
