@@ -1,4 +1,4 @@
-import { GoogleGenAI, LiveServerMessage, Modality, Type } from '@google/genai';
+import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -49,6 +49,84 @@ RÈGLES IMPÉRATIVES ET ÉTHIQUE :
 4. Propose des suggestions de relance courtes et concrètes adaptées à l'état émotionnel décrit, dans la langue de l'utilisateur.
 `;
 
+const CHAT_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    text: {
+      type: 'string',
+      description: "Le message d'accompagnement et d'écoute bienveillante pour l'utilisateur.",
+    },
+    suggestions: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '3 à 4 courtes suggestions de relance ou questions pratiques.',
+    },
+    recommendedExercise: {
+      type: 'object',
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['breathing', 'meditation', 'journal', 'challenge'],
+          description: 'breathing, meditation, journal, or challenge',
+        },
+        title: { type: 'string' },
+        description: { type: 'string' },
+      },
+    },
+  },
+  required: ['text', 'suggestions'],
+};
+
+const DAILY_INSIGHT_SCHEMA = {
+  type: 'object',
+  properties: {
+    quote: { type: 'string' },
+    advice: { type: 'string' },
+    suggestedExercise: { type: 'string' },
+  },
+  required: ['quote', 'advice', 'suggestedExercise'],
+};
+
+function parseJsonResponse<T>(rawText: string | undefined): T | null {
+  if (!rawText) return null;
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```json\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1] : trimmed;
+  try {
+    return JSON.parse(candidate) as T;
+  } catch {
+    return null;
+  }
+}
+
+type InteractionCreateParams = Parameters<GoogleGenAI['interactions']['create']>[0];
+type NonStreamingInteraction = Extract<
+  Awaited<ReturnType<GoogleGenAI['interactions']['create']>>,
+  { output_text?: string }
+>;
+
+async function runInteractionWithRetry(
+  client: GoogleGenAI,
+  params: InteractionCreateParams & { stream?: false },
+  maxRetries = 2
+): Promise<NonStreamingInteraction> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return (await client.interactions.create(params)) as NonStreamingInteraction;
+    } catch (err) {
+      lastError = err;
+      const status = (err as { status?: number })?.status;
+      const isTransient = status === 429 || status === 503 || status === 500 || status === 504;
+      if (!isTransient || attempt === maxRetries) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
 // API Routes
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', hasGeminiKey: !!apiKey });
@@ -63,25 +141,8 @@ app.post('/api/chat', async (req, res) => {
     const personName = (userName || '').trim();
 
     if (!ai) {
-      // Fallback if API key is not yet configured
-      const isFr = !language || language === 'fr';
-      return res.json({
-        text: isFr
-          ? `Bonjour${personName ? ` ${personName}` : ''} ! Je suis ${botName}. Je suis ici pour vous écouter et vous accompagner en toute bienveillance. Comment vous sentez-vous en ce moment ?`
-          : `Hello${personName ? ` ${personName}` : ''}! I am ${botName}. I am here to listen and support you with kindness. How are you feeling right now?`,
-        suggestions: isFr
-          ? [
-              "Je me sens stressé(e)",
-              "J'ai besoin de me détendre",
-              "Comment mieux dormir ?",
-              "Un exercice de respiration"
-            ]
-          : [
-              "I feel stressed",
-              "I need to relax",
-              "How to sleep better?",
-              "A breathing exercise"
-            ]
+      return res.status(503).json({
+        error: "Le service de discussion n'est pas encore configuré sur le serveur.",
       });
     }
 
@@ -90,60 +151,75 @@ app.post('/api/chat', async (req, res) => {
       contextPrompt = `[Contexte émotionnel récent de l'utilisateur : Humeur ${userMoodContext.score}/10, Émotions ressenties: ${userMoodContext.emotions?.join(', ') || 'Non précisé'}. Note: "${userMoodContext.note || 'Aucune'}"]\n\n`;
     }
 
-    // Format prompt with history
-    const lastUserMsg = messages && messages.length > 0 ? messages[messages.length - 1].text : "Bonjour";
+    const recentMessages = Array.isArray(messages) ? messages.slice(-10) : [];
+    const historyBlock =
+      recentMessages.length > 1
+        ? `Historique récent de la conversation :\n${recentMessages
+            .slice(0, -1)
+            .map((m: { sender?: string; text?: string }) =>
+              `${m.sender === 'user' ? 'Utilisateur' : botName}: ${m.text || ''}`
+            )
+            .join('\n')}\n\n`
+        : '';
+
+    const lastUserMsg =
+      recentMessages.length > 0 ? recentMessages[recentMessages.length - 1].text : 'Bonjour';
 
     const identityPrompt = `[Ton petit nom choisi par l'utilisateur est : "${botName}".${personName ? ` L'utilisateur s'appelle "${personName}".` : ''} Présente-toi comme "${botName}" si besoin.]`;
-    const fullPrompt = `${identityPrompt}\n${contextPrompt}[LANGUE OBLIGATOIRE : Réponds, écris tes suggestions et décris l'exercice recommandé EXCLUSIVEMENT en ${targetLang}.]\nMessage de l'utilisateur: "${lastUserMsg}"\n\nRéponds de façon chaleureuse et concise (maximum 3 paragraphes courts), puis fournis 3 à 4 suggestions de questions ou actions simples sous forme d'un objet JSON valide.`;
+    const fullPrompt = `${identityPrompt}\n${contextPrompt}${historyBlock}[LANGUE OBLIGATOIRE : Réponds, écris tes suggestions et décris l'exercice recommandé EXCLUSIVEMENT en ${targetLang}.]\nMessage de l'utilisateur: "${lastUserMsg}"\n\nRéponds de façon chaleureuse et concise (maximum 3 paragraphes courts), puis fournis 3 à 4 suggestions de questions ou actions simples sous forme d'un objet JSON valide.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: fullPrompt,
-      config: {
-        systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            text: {
-              type: Type.STRING,
-              description: 'Le message d\'accompagnement et d\'écoute bienveillante pour l\'utilisateur.',
-            },
-            suggestions: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: '3 à 4 courtes suggestions de relance ou questions pratiques.',
-            },
-            recommendedExercise: {
-              type: Type.OBJECT,
-              properties: {
-                type: { type: Type.STRING, description: 'breathing, meditation, journal, or challenge' },
-                title: { type: Type.STRING },
-                description: { type: Type.STRING },
-              },
-            },
-          },
-          required: ['text', 'suggestions'],
-        },
+    const interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      input: fullPrompt,
+      system_instruction: ASSISTANT_SYSTEM_INSTRUCTION,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: CHAT_RESPONSE_SCHEMA,
       },
     });
 
-    const resultText = response.text;
-    if (resultText) {
-      const parsed = JSON.parse(resultText);
-      return res.json(parsed);
-    } else {
+    const parsed = parseJsonResponse<{
+      text?: string;
+      suggestions?: string[];
+      recommendedExercise?: { type: string; title: string; description: string };
+    }>(interaction.output_text);
+
+    if (parsed?.text) {
       return res.json({
-        text: "Je vous écoute. Prenez une grande respiration... Que souhaitez-vous partager aujourd'hui ?",
-        suggestions: ["Je souhaite réduire mon stress", "Propose-moi un exercice", "J'ai besoin de parler"]
+        text: parsed.text,
+        suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+        recommendedExercise: parsed.recommendedExercise,
       });
     }
+
+    if (interaction.output_text?.trim()) {
+      return res.json({
+        text: interaction.output_text.trim(),
+        suggestions: [],
+      });
+    }
+
+    return res.status(502).json({
+      error: "L'assistant n'a pas renvoyé de réponse exploitable.",
+    });
   } catch (error) {
     console.error('Error in /api/chat:', error);
-    res.status(500).json({
-      error: 'Erreur lors de la génération de la réponse.',
-      text: "Je suis désolé, j'ai rencontré une petite difficulté. Je reste à vos côtés. Souhaitez-vous essayer un exercice de respiration en attendant ?",
-      suggestions: ["Faire 4-7-8 respiration", "Voir la liste des secours", "Réessayer"]
+    const status = (error as { status?: number })?.status;
+    if (status === 429) {
+      return res.status(429).json({
+        error: "Le service est momentanément très sollicité. Merci de réessayer dans quelques instants.",
+      });
+    }
+    if (status === 403 || status === 401) {
+      return res.status(status).json({
+        error: "Erreur d'authentification du service IA côté serveur.",
+      });
+    }
+    res.status(502).json({
+      error: "Le service de discussion rencontre une difficulté temporaire. Merci de réessayer.",
     });
   }
 });
@@ -155,49 +231,44 @@ app.post('/api/daily-insight', async (req, res) => {
     const targetLang = languageName || language || 'Français';
 
     if (!ai) {
-      return res.json({
-        quote: "Chaque respiration est un nouveau départ.",
-        advice: "Accordez-vous 5 minutes aujourd'hui pour écouter vos besoins sans jugement.",
-        suggestedExercise: "Respiration Cohérence Cardiaque (5 min)"
+      return res.status(503).json({
+        error: "Le service d'inspiration quotidienne n'est pas encore configuré sur le serveur.",
       });
     }
 
     const prompt = `[LANGUE OBLIGATOIRE : ${targetLang}] Voici l'historique récent de suivi de l'utilisateur : ${JSON.stringify(moodLogs || [])}. Note récente: "${recentNote || ''}".
 Génère une courte pensée inspirante personnalisée, un conseil bienveillant de gestion du stress, et un exercice adapté dans la langue ${targetLang}. Réponds exclusivement en JSON.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: prompt,
-      config: {
-        systemInstruction: ASSISTANT_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            quote: { type: Type.STRING },
-            advice: { type: Type.STRING },
-            suggestedExercise: { type: Type.STRING },
-          },
-          required: ['quote', 'advice', 'suggestedExercise'],
-        },
+    const interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction: ASSISTANT_SYSTEM_INSTRUCTION,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: DAILY_INSIGHT_SCHEMA,
       },
     });
 
-    if (response.text) {
-      return res.json(JSON.parse(response.text));
-    } else {
-      return res.json({
-        quote: "L'apaisement commence par la douceur envers soi-même.",
-        advice: "Prenez quelques minutes pour observer votre respiration sans chercher à la modifier.",
-        suggestedExercise: "Exercice d'ancrage 5-4-3-2-1"
-      });
+    const parsed = parseJsonResponse<{
+      quote?: string;
+      advice?: string;
+      suggestedExercise?: string;
+    }>(interaction.output_text);
+
+    if (parsed?.quote && parsed?.advice) {
+      return res.json(parsed);
     }
+
+    return res.status(502).json({
+      error: "Impossible de générer la pensée quotidienne pour le moment.",
+    });
   } catch (err) {
     console.error('Error in /api/daily-insight:', err);
-    res.json({
-      quote: "Prenez soin de vous à votre propre rythme.",
-      advice: "Une courte pause peut transformer votre journée.",
-      suggestedExercise: "Respiration apaisante"
+    res.status(502).json({
+      error: "Erreur temporaire lors de la génération de la pensée quotidienne.",
     });
   }
 });

@@ -77,6 +77,9 @@ export interface UserProfile {
   companionVoice?: string;
   backgroundTheme?: string;
   isPremium: boolean;
+  subscriptionPlan?: 'monthly' | 'annual';
+  subscriptionSource?: 'play_billing' | 'trial_preview';
+  playPurchaseToken?: string;
   pinCode?: string;
   pinEnabled: boolean;
   dailyStreak: number;

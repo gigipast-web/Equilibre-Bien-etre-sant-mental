@@ -4,6 +4,7 @@ import { BottomNav } from './components/BottomNav';
 import { EmergencyModal } from './components/EmergencyModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { getLanguageMeta, getTranslations } from './i18n/translations';
+import { checkExistingPlaySubscription } from './services/playBilling';
 
 // Screens
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -95,6 +96,37 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('equilibre_emergency_contacts', JSON.stringify(emergencyContacts));
   }, [emergencyContacts]);
+
+  // Auto-verify Google Play Store subscription when running inside PWABuilder Android TWA
+  useEffect(() => {
+    let active = true;
+    checkExistingPlaySubscription().then((result) => {
+      if (!active || !result.isLivePlayStore) return;
+      if (result.activePlan) {
+        setUserProfile((prev) => ({
+          ...prev,
+          isPremium: true,
+          subscriptionPlan: result.activePlan ?? undefined,
+          subscriptionSource: 'play_billing',
+          playPurchaseToken: result.purchaseToken,
+        }));
+      } else {
+        setUserProfile((prev) =>
+          prev.subscriptionSource === 'play_billing'
+            ? {
+                ...prev,
+                isPremium: false,
+                subscriptionSource: undefined,
+                playPurchaseToken: undefined,
+              }
+            : prev
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Handlers
   const handleAddMoodLog = (newLog: MoodLog) => {

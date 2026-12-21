@@ -409,6 +409,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
 
     setMessages((prev) => [...prev, userMsg]);
     if (!textToSend) setInput('');
+    setLiveError(null);
     setLoading(true);
 
     try {
@@ -426,29 +427,28 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.text) {
+        throw new Error(data.error || 'Réponse indisponible pour le moment.');
+      }
 
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
-        text: data.text || "Je vous écoute bienveillamment. Prenez une grande respiration.",
+        text: data.text,
         timestamp: Date.now(),
-        suggestions: data.suggestions || [],
+        suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         recommendedExercise: data.recommendedExercise,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          sender: 'assistant',
-          text: "Je rencontre une petite difficulté de connexion, mais je reste à vos côtés. Souhaitez-vous essayer un exercice de respiration apaisant ?",
-          timestamp: Date.now(),
-          suggestions: ["Faire un exercice de respiration 4-7-8", "Accéder aux numéros d'urgence"],
-        },
-      ]);
+    } catch (err) {
+      const errorText =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Connexion momentanément indisponible. Merci de réessayer.';
+      setLiveError(errorText);
     } finally {
       setLoading(false);
     }

@@ -1,10 +1,17 @@
-import React, { useState } from 'react';
-import { User, Lock, Crown, Shield, Download, RefreshCw, CheckCircle2, Sparkles, Heart, Globe, Bot, Volume2, Sun, Calendar } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { User, Lock, Crown, Shield, Download, RefreshCw, CheckCircle2, Sparkles, Heart, Globe, Bot, Volume2, Sun, Calendar, ExternalLink } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { COMPANION_VOICES } from '../../data/initialData';
 import { WEEKLY_LANDSCAPES, getWeeklyLandscape } from '../../data/wallpapers';
 import { FULL_UI_LANGUAGE_CODES, TranslationStrings, WORLD_LANGUAGES } from '../../i18n/translations';
 import { PWAInstallButton } from '../PWAInstallButton';
+import {
+  checkExistingPlaySubscription,
+  fetchPlaySubscriptionCatalog,
+  PlayCatalogResult,
+  purchasePlaySubscription,
+  SubscriptionPlan,
+} from '../../services/playBilling';
 
 interface ProfileScreenProps {
   userProfile: UserProfile;
@@ -34,7 +41,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [pinCode, setPinCode] = useState(userProfile.pinCode || '');
 
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>(
+    userProfile.subscriptionPlan || 'annual'
+  );
+  const [playCatalog, setPlayCatalog] = useState<PlayCatalogResult | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingMessage, setBillingMessage] = useState<string | null>(null);
   const thisWeekLandscape = getWeeklyLandscape();
+
+  useEffect(() => {
+    let active = true;
+    const locale = language === 'fr' ? 'fr-FR' : language;
+    fetchPlaySubscriptionCatalog(locale).then((catalog) => {
+      if (active) setPlayCatalog(catalog);
+    });
+    return () => {
+      active = false;
+    };
+  }, [language]);
 
   const filteredLanguages = WORLD_LANGUAGES.filter((l) => {
     const q = langSearch.trim().toLowerCase();
@@ -72,10 +96,77 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
-  const handleTogglePremium = () => {
+  const handleSubscribe = async () => {
+    setBillingMessage(null);
+
+    if (userProfile.isPremium && userProfile.subscriptionSource !== 'play_billing') {
+      onUpdateProfile({
+        isPremium: false,
+        subscriptionPlan: undefined,
+        subscriptionSource: undefined,
+      });
+      return;
+    }
+
+    if (playCatalog?.isLivePlayStore) {
+      setBillingLoading(true);
+      const res = await purchasePlaySubscription(selectedPlan, playCatalog.plans[selectedPlan]);
+      setBillingLoading(false);
+
+      if (res.ok) {
+        onUpdateProfile({
+          isPremium: true,
+          subscriptionPlan: selectedPlan,
+          subscriptionSource: 'play_billing',
+          playPurchaseToken: res.purchaseToken,
+        });
+        setBillingMessage(
+          selectedPlan === 'annual'
+            ? 'Abonnement annuel Google Play activé avec succès !'
+            : 'Abonnement mensuel Google Play activé avec succès !'
+        );
+      } else if (!res.cancelled && res.errorMessage) {
+        setBillingMessage(res.errorMessage);
+      }
+      return;
+    }
+
+    // Web / PWA preview fallback (outside Play Store TWA)
     onUpdateProfile({
-      isPremium: !userProfile.isPremium,
+      isPremium: true,
+      subscriptionPlan: selectedPlan,
+      subscriptionSource: 'trial_preview',
     });
+    setBillingMessage(
+      selectedPlan === 'annual'
+        ? 'Essai 30 jours activé (formule Annuelle). Sur Android Play Store, le paiement passera par Google Play.'
+        : 'Essai 30 jours activé (formule Mensuelle). Sur Android Play Store, le paiement passera par Google Play.'
+    );
+  };
+
+  const handleRestorePlayPurchases = async () => {
+    setBillingLoading(true);
+    setBillingMessage(null);
+    const result = await checkExistingPlaySubscription();
+    setBillingLoading(false);
+
+    if (!result.isLivePlayStore) {
+      setBillingMessage('La restauration Google Play est disponible dans l’application Android Play Store.');
+      return;
+    }
+
+    if (result.activePlan) {
+      onUpdateProfile({
+        isPremium: true,
+        subscriptionPlan: result.activePlan,
+        subscriptionSource: 'play_billing',
+        playPurchaseToken: result.purchaseToken,
+      });
+      setSelectedPlan(result.activePlan);
+      setBillingMessage('Votre abonnement Google Play a bien été restauré !');
+    } else {
+      setBillingMessage('Aucun abonnement Google Play actif trouvé pour ce compte.');
+    }
   };
 
   const handleExportData = () => {
@@ -365,7 +456,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </button>
       </form>
 
-      {/* Premium Plan Card */}
+      {/* Premium Plan Card — Google Play Monthly & Annual */}
       <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-[32px] p-6 shadow-md space-y-5 border border-white/10 relative overflow-hidden">
         <div className="absolute top-0 right-0 -mt-6 -mr-6 w-32 h-32 bg-[#6EC6FF]/20 rounded-full blur-2xl pointer-events-none" />
 
@@ -376,7 +467,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Crown className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-semibold text-lg font-serif">{t.proTitle}</h3>
                 <span className="bg-[#8BC34A] text-slate-950 font-bold text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                   {t.free30Days}
@@ -387,32 +478,115 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </p>
             </div>
           </div>
+        </div>
 
+        {/* Monthly vs Annual Plan Selector (Google Play Store) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
-            onClick={handleTogglePremium}
             type="button"
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer shrink-0 shadow-sm ${
-              userProfile.isPremium
-                ? 'bg-white/10 hover:bg-white/20 text-white border border-white/20'
-                : 'bg-gradient-to-r from-[#6EC6FF] to-[#8BC34A] text-slate-950 hover:opacity-95'
+            onClick={() => setSelectedPlan('monthly')}
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 ${
+              selectedPlan === 'monthly'
+                ? 'bg-white/18 border-[#7DD3FC] ring-2 ring-[#7DD3FC]/40'
+                : 'bg-white/8 border-white/15 hover:bg-white/12'
             }`}
           >
-            {userProfile.isPremium ? t.manageSub : t.activateTrial}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-200">
+                Mensuel
+              </span>
+              <span className="text-[10px] font-semibold text-slate-200">
+                Sans engagement
+              </span>
+            </div>
+            <p className="text-xl font-bold text-white">
+              {playCatalog?.plans.monthly.priceLabel || '4,99 € / mois'}
+            </p>
+            <p className="text-[11px] text-slate-200">
+              30 jours d'essai gratuit puis facturation mensuelle Google Play
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedPlan('annual')}
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 relative ${
+              selectedPlan === 'annual'
+                ? 'bg-white/18 border-[#A3E635] ring-2 ring-[#A3E635]/40'
+                : 'bg-white/8 border-white/15 hover:bg-white/12'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#A3E635]">
+                Annuel
+              </span>
+              <span className="bg-[#8BC34A] text-slate-950 font-bold text-[10px] px-2 py-0.5 rounded-md">
+                -33% • 2 mois offerts
+              </span>
+            </div>
+            <p className="text-xl font-bold text-white">
+              {playCatalog?.plans.annual.priceLabel || '39,99 € / an'}
+            </p>
+            <p className="text-[11px] text-slate-200">
+              30 jours d'essai gratuit puis facturation annuelle Google Play (soit 3,33 €/mois)
+            </p>
           </button>
         </div>
 
-        {/* Pricing Highlight Box */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 space-y-1">
-            <p className="text-[10px] text-slate-200 uppercase tracking-wider font-semibold">{t.trialPeriod}</p>
-            <p className="text-lg font-bold text-[#A3E635]">{t.trialZero}</p>
-            <p className="text-[11px] text-slate-100 font-normal">{t.trialDesc}</p>
+        {/* Subscribe / Manage CTA */}
+        <div className="space-y-2.5">
+          {userProfile.isPremium && userProfile.subscriptionSource === 'play_billing' ? (
+            <a
+              href="https://play.google.com/store/account/subscriptions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full px-4 py-3 rounded-2xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 flex items-center justify-center gap-2 transition-colors"
+            >
+              <span>Gérer mon abonnement sur Google Play</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          ) : (
+            <button
+              onClick={handleSubscribe}
+              disabled={billingLoading}
+              type="button"
+              className={`w-full px-4 py-3.5 rounded-2xl text-xs font-bold transition-all cursor-pointer shadow-sm disabled:opacity-60 ${
+                userProfile.isPremium
+                  ? 'bg-white/12 hover:bg-white/20 text-white border border-white/25'
+                  : 'bg-gradient-to-r from-[#6EC6FF] to-[#8BC34A] text-slate-950 hover:opacity-95'
+              }`}
+            >
+              {billingLoading
+                ? 'Connexion à Google Play...'
+                : userProfile.isPremium
+                ? `Désactiver l'aperçu (${userProfile.subscriptionPlan === 'annual' ? 'Annuel' : 'Mensuel'})`
+                : playCatalog?.isLivePlayStore
+                ? `S'abonner via Google Play (${selectedPlan === 'annual' ? 'Annuel' : 'Mensuel'})`
+                : `${t.activateTrial} — ${selectedPlan === 'annual' ? 'Annuel' : 'Mensuel'}`}
+            </button>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+            <span>
+              {playCatalog?.isLivePlayStore
+                ? 'Paiement sécurisé géré par Google Play Store'
+                : 'Mode aperçu web • Google Play Billing actif dans l’appli Android'}
+            </span>
+            <button
+              type="button"
+              onClick={handleRestorePlayPurchases}
+              disabled={billingLoading}
+              className="text-[#7DD3FC] hover:underline font-semibold cursor-pointer"
+            >
+              Restaurer mes achats
+            </button>
           </div>
-          <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 space-y-1">
-            <p className="text-[10px] text-slate-200 uppercase tracking-wider font-semibold">{t.priceAfterTrial}</p>
-            <p className="text-lg font-bold text-[#7DD3FC]">{t.priceValue}</p>
-            <p className="text-[11px] text-slate-100 font-normal">{t.priceDesc}</p>
-          </div>
+
+          {billingMessage && (
+            <div className="p-3 rounded-xl bg-white/12 border border-white/20 text-xs text-sky-100 font-medium">
+              {billingMessage}
+            </div>
+          )}
         </div>
 
         {/* Status Indicator */}
@@ -423,7 +597,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               ? 'bg-[#8BC34A]/25 text-[#A3E635] border border-[#8BC34A]/40'
               : 'bg-slate-800 text-slate-100 border border-slate-600'
           }`}>
-            {userProfile.isPremium ? t.statusActive : t.statusFree}
+            {userProfile.isPremium
+              ? `${t.statusActive} (${userProfile.subscriptionPlan === 'annual' ? 'Annuel' : 'Mensuel'})`
+              : t.statusFree}
           </span>
         </div>
 
