@@ -154,10 +154,55 @@ export async function fetchPlaySubscriptionCatalog(locale = 'fr-FR'): Promise<Pl
   }
 }
 
+export interface ServerVerificationResult {
+  configured: boolean;
+  verified: boolean;
+  active: boolean;
+  expiryTime?: string | null;
+  error?: string;
+}
+
+export async function verifyPlaySubscriptionOnServer(
+  productId: string,
+  purchaseToken: string
+): Promise<ServerVerificationResult> {
+  try {
+    const res = await fetch('/api/verify-play-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId, purchaseToken }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<ServerVerificationResult>;
+    if (!res.ok) {
+      return {
+        configured: Boolean(data.configured ?? true),
+        verified: false,
+        active: false,
+        error: data.error || 'Vérification impossible.',
+      };
+    }
+    return {
+      configured: Boolean(data.configured),
+      verified: Boolean(data.verified),
+      active: Boolean(data.active),
+      expiryTime: data.expiryTime ?? null,
+    };
+  } catch {
+    return {
+      configured: false,
+      verified: false,
+      active: false,
+      error: 'Réseau indisponible pour la vérification serveur.',
+    };
+  }
+}
+
 export async function checkExistingPlaySubscription(): Promise<{
   isLivePlayStore: boolean;
   activePlan: SubscriptionPlan | null;
   purchaseToken?: string;
+  expiryTime?: string | null;
+  serverVerified?: boolean;
 }> {
   const service = await getDigitalGoodsPlayService();
   if (!service) {
@@ -167,20 +212,40 @@ export async function checkExistingPlaySubscription(): Promise<{
   try {
     const purchases = await service.listPurchases();
     for (const purchase of purchases) {
-      if (purchase.itemId === PLAY_SUBSCRIPTION_SKUS.annual) {
-        return {
-          isLivePlayStore: true,
-          activePlan: 'annual',
-          purchaseToken: purchase.purchaseToken,
-        };
+      const plan: SubscriptionPlan | null =
+        purchase.itemId === PLAY_SUBSCRIPTION_SKUS.annual
+          ? 'annual'
+          : purchase.itemId === PLAY_SUBSCRIPTION_SKUS.monthly
+          ? 'monthly'
+          : null;
+      if (!plan) continue;
+
+      const serverCheck = await verifyPlaySubscriptionOnServer(
+        purchase.itemId,
+        purchase.purchaseToken
+      );
+
+      // If server verification is configured, strictly enforce its active result
+      if (serverCheck.configured) {
+        if (serverCheck.verified && serverCheck.active) {
+          return {
+            isLivePlayStore: true,
+            activePlan: plan,
+            purchaseToken: purchase.purchaseToken,
+            expiryTime: serverCheck.expiryTime,
+            serverVerified: true,
+          };
+        }
+        continue;
       }
-      if (purchase.itemId === PLAY_SUBSCRIPTION_SKUS.monthly) {
-        return {
-          isLivePlayStore: true,
-          activePlan: 'monthly',
-          purchaseToken: purchase.purchaseToken,
-        };
-      }
+
+      // If server verification is not yet configured, trust Play Store's local purchase list
+      return {
+        isLivePlayStore: true,
+        activePlan: plan,
+        purchaseToken: purchase.purchaseToken,
+        serverVerified: false,
+      };
     }
     return { isLivePlayStore: true, activePlan: null };
   } catch {
@@ -194,6 +259,8 @@ export interface PlayPurchaseResult {
   isLivePlayStore: boolean;
   plan?: SubscriptionPlan;
   purchaseToken?: string;
+  expiryTime?: string | null;
+  serverVerified?: boolean;
   errorMessage?: string;
 }
 
@@ -236,11 +303,30 @@ export async function purchasePlaySubscription(
     const details = (paymentResponse.details || {}) as { purchaseToken?: string };
     const purchaseToken = details.purchaseToken;
 
-    if (purchaseToken && typeof service.acknowledge === 'function') {
-      try {
-        await service.acknowledge(purchaseToken, 'repeatable');
-      } catch {
-        // Play Billing Library handles or defers acknowledgement if already acknowledged
+    let serverVerified = false;
+    let expiryTime: string | null = null;
+
+    if (purchaseToken) {
+      const serverCheck = await verifyPlaySubscriptionOnServer(sku, purchaseToken);
+      if (serverCheck.configured) {
+        if (!serverCheck.verified || !serverCheck.active) {
+          await paymentResponse.complete('fail');
+          return {
+            ok: false,
+            isLivePlayStore: true,
+            errorMessage: serverCheck.error || "L'abonnement n'a pas pu être validé par le serveur.",
+          };
+        }
+        serverVerified = true;
+        expiryTime = serverCheck.expiryTime ?? null;
+      }
+
+      if (typeof service.acknowledge === 'function') {
+        try {
+          await service.acknowledge(purchaseToken, 'repeatable');
+        } catch {
+          // Play Billing Library handles or defers acknowledgement if already acknowledged
+        }
       }
     }
 
@@ -251,6 +337,8 @@ export async function purchasePlaySubscription(
       isLivePlayStore: true,
       plan,
       purchaseToken,
+      expiryTime,
+      serverVerified,
     };
   } catch (err) {
     const error = err as { name?: string; message?: string };

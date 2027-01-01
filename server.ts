@@ -1,4 +1,5 @@
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
+import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -127,9 +128,141 @@ async function runInteractionWithRetry(
   throw lastError;
 }
 
+const ALLOWED_PLAY_PRODUCT_IDS = new Set(['equilibre_pro_monthly', 'equilibre_pro_yearly']);
+const DEFAULT_PLAY_PACKAGE_NAME = 'com.lescapadedejos.equilibre';
+
+function toBase64Url(input: Buffer | string): string {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+async function fetchGooglePlayAccessToken(creds: {
+  client_email: string;
+  private_key: string;
+}): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = toBase64Url(
+    JSON.stringify({
+      iss: creds.client_email,
+      scope: 'https://www.googleapis.com/auth/androidpublisher',
+      aud: 'https://oauth2.googleapis.com/token',
+      exp: now + 3600,
+      iat: now,
+    })
+  );
+  const unsigned = `${header}.${claim}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  const signature = toBase64Url(signer.sign(creds.private_key));
+  const assertion = `${unsigned}.${signature}`;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!tokenRes.ok) {
+    throw new Error('Failed to obtain Google OAuth access token');
+  }
+  const tokenData = (await tokenRes.json()) as { access_token?: string };
+  if (!tokenData.access_token) {
+    throw new Error('Missing access token');
+  }
+  return tokenData.access_token;
+}
+
 // API Routes
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', hasGeminiKey: !!apiKey });
+  res.json({
+    status: 'ok',
+    hasGeminiKey: !!apiKey,
+    liveVoiceSupported: true,
+    playVerificationConfigured: !!process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON,
+  });
+});
+
+// Google Play Subscription Server-Side Verification
+app.post('/api/verify-play-subscription', async (req, res) => {
+  try {
+    const purchaseToken =
+      typeof req.body?.purchaseToken === 'string' ? req.body.purchaseToken.trim() : '';
+    const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+
+    if (!purchaseToken || purchaseToken.length > 4096 || !ALLOWED_PLAY_PRODUCT_IDS.has(productId)) {
+      return res.status(400).json({
+        verified: false,
+        active: false,
+        error: 'Paramètres de vérification invalides.',
+      });
+    }
+
+    const rawCreds = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+    if (!rawCreds) {
+      return res.json({
+        configured: false,
+        verified: false,
+        active: false,
+        message: 'La vérification serveur Google Play n’est pas encore configurée.',
+      });
+    }
+
+    const creds = JSON.parse(rawCreds) as { client_email: string; private_key: string };
+    const packageName = (process.env.GOOGLE_PLAY_PACKAGE_NAME || DEFAULT_PLAY_PACKAGE_NAME).trim();
+    const accessToken = await fetchGooglePlayAccessToken(creds);
+
+    const apiUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(
+      packageName
+    )}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
+
+    const verifyRes = await fetch(apiUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!verifyRes.ok) {
+      return res.status(402).json({
+        configured: true,
+        verified: false,
+        active: false,
+        error: 'Abonnement introuvable ou invalide.',
+      });
+    }
+
+    const subData = (await verifyRes.json()) as {
+      subscriptionState?: string;
+      lineItems?: Array<{ productId?: string; expiryTime?: string }>;
+    };
+
+    const matchingItem = subData.lineItems?.find((item) => item.productId === productId);
+    const expiryMs = matchingItem?.expiryTime ? Date.parse(matchingItem.expiryTime) : 0;
+    const state = subData.subscriptionState || '';
+    const isActiveState =
+      state === 'SUBSCRIPTION_STATE_ACTIVE' || state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD';
+    const active = Boolean(matchingItem && isActiveState && expiryMs > Date.now());
+
+    return res.json({
+      configured: true,
+      verified: true,
+      active,
+      productId,
+      subscriptionState: state,
+      expiryTime: matchingItem?.expiryTime || null,
+    });
+  } catch (err) {
+    console.error('Play verification error:', err instanceof Error ? err.message : 'unknown');
+    return res.status(500).json({
+      configured: true,
+      verified: false,
+      active: false,
+      error: 'Erreur lors de la vérification serveur.',
+    });
+  }
 });
 
 // AI Chat Endpoint

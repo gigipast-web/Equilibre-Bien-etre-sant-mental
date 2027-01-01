@@ -194,6 +194,44 @@ export interface TranslationStrings {
   sosContactsTab: string;
   sosCountryLabel: string;
   close: string;
+
+  // Relaxation, Challenges, PRO gating, Legal, Backup & Onboarding
+  relaxTabBreathing: string;
+  relaxTabMeditation: string;
+  relaxTabSounds: string;
+  relaxReady: string;
+  relaxInhale: string;
+  relaxHold: string;
+  relaxExhale: string;
+  relaxStartSession: string;
+  relaxPauseSession: string;
+  relaxListenBtn: string;
+  relaxStopSounds: string;
+  relaxSoundsTitle: string;
+  proBadge: string;
+  proUnlockBtn: string;
+  challengesAll: string;
+  challengesMovement: string;
+  challengesHydration: string;
+  challengesSleep: string;
+  challengesCompletedToday: string;
+  challengesXpSuffix: string;
+  challengesNextLevel: string;
+  liveVoiceUnavailable: string;
+  assistantFreeRemaining: string;
+  assistantFreeLimitTitle: string;
+  assistantFreeLimitDesc: string;
+  importData: string;
+  importSuccess: string;
+  importError: string;
+  legalTitle: string;
+  privacyPolicy: string;
+  termsOfUse: string;
+  onboardingTitle: string;
+  onboardingSubtitle: string;
+  onboardingNamePlaceholder: string;
+  onboardingStartBtn: string;
+  onboardingSkipBtn: string;
 }
 
 const FR: TranslationStrings = {
@@ -306,6 +344,42 @@ const FR: TranslationStrings = {
   sosContactsTab: 'Mes Proches',
   sosCountryLabel: 'Pays / Région :',
   close: 'Fermer',
+  relaxTabBreathing: 'Respiration',
+  relaxTabMeditation: 'Méditation Guidée',
+  relaxTabSounds: 'Sons Relaxants',
+  relaxReady: 'Prêt(e)',
+  relaxInhale: 'Inspirez...',
+  relaxHold: 'Maintenez...',
+  relaxExhale: 'Expirez...',
+  relaxStartSession: 'Commencer la session',
+  relaxPauseSession: 'Mettre en pause',
+  relaxListenBtn: 'Écouter',
+  relaxStopSounds: 'Couper tous les sons',
+  relaxSoundsTitle: "Générateur d'ambiances sonores apaisantes",
+  proBadge: 'PRO',
+  proUnlockBtn: 'Débloquer avec Équilibre PRO',
+  challengesAll: 'Tous les défis',
+  challengesMovement: 'Mouvement',
+  challengesHydration: 'Hydratation',
+  challengesSleep: 'Sommeil & Pause',
+  challengesCompletedToday: "des défis réussis aujourd'hui",
+  challengesXpSuffix: 'XP cumulés',
+  challengesNextLevel: '+50 XP au niveau suivant',
+  liveVoiceUnavailable: 'Appel vocal disponible uniquement sur serveur dédié (le mode texte reste actif).',
+  assistantFreeRemaining: 'messages gratuits restants aujourd’hui',
+  assistantFreeLimitTitle: 'Limite quotidienne gratuite atteinte',
+  assistantFreeLimitDesc: 'Passez à Équilibre PRO (essai 30 jours gratuit) pour échanger en illimité avec votre compagnon IA.',
+  importData: 'Importer une sauvegarde',
+  importSuccess: 'Sauvegarde restaurée avec succès !',
+  importError: 'Fichier de sauvegarde invalide.',
+  legalTitle: 'Informations légales',
+  privacyPolicy: 'Politique de confidentialité',
+  termsOfUse: "Conditions d'utilisation & Abonnements",
+  onboardingTitle: 'Bienvenue sur Équilibre',
+  onboardingSubtitle: 'Votre espace privé de bien-être, enregistré localement sur votre appareil.',
+  onboardingNamePlaceholder: 'Votre prénom ou pseudo',
+  onboardingStartBtn: 'Commencer',
+  onboardingSkipBtn: 'Plus tard',
 };
 
 const EN: TranslationStrings = {
@@ -418,6 +492,42 @@ const EN: TranslationStrings = {
   sosContactsTab: 'Trusted Contacts',
   sosCountryLabel: 'Country / Region:',
   close: 'Close',
+  relaxTabBreathing: 'Breathing',
+  relaxTabMeditation: 'Guided Meditation',
+  relaxTabSounds: 'Relaxing Sounds',
+  relaxReady: 'Ready',
+  relaxInhale: 'Inhale...',
+  relaxHold: 'Hold...',
+  relaxExhale: 'Exhale...',
+  relaxStartSession: 'Start session',
+  relaxPauseSession: 'Pause session',
+  relaxListenBtn: 'Listen',
+  relaxStopSounds: 'Stop all sounds',
+  relaxSoundsTitle: 'Calming soundscape generator',
+  proBadge: 'PRO',
+  proUnlockBtn: 'Unlock with Équilibre PRO',
+  challengesAll: 'All challenges',
+  challengesMovement: 'Movement',
+  challengesHydration: 'Hydration',
+  challengesSleep: 'Sleep & Rest',
+  challengesCompletedToday: 'of challenges completed today',
+  challengesXpSuffix: 'XP earned',
+  challengesNextLevel: '+50 XP to next level',
+  liveVoiceUnavailable: 'Live voice call requires a dedicated server (text chat remains available).',
+  assistantFreeRemaining: 'free messages left today',
+  assistantFreeLimitTitle: 'Daily free limit reached',
+  assistantFreeLimitDesc: 'Upgrade to Équilibre PRO (30-day free trial) for unlimited chats with your AI companion.',
+  importData: 'Import backup',
+  importSuccess: 'Backup restored successfully!',
+  importError: 'Invalid backup file.',
+  legalTitle: 'Legal & Privacy',
+  privacyPolicy: 'Privacy Policy',
+  termsOfUse: 'Terms of Use & Subscriptions',
+  onboardingTitle: 'Welcome to Équilibre',
+  onboardingSubtitle: 'Your private wellbeing space, stored locally on your device.',
+  onboardingNamePlaceholder: 'Your first name or nickname',
+  onboardingStartBtn: 'Get started',
+  onboardingSkipBtn: 'Later',
 };
 
 const ES: TranslationStrings = {

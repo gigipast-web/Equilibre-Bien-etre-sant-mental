@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Wind, Play, Pause, RotateCcw, Volume2, VolumeX, Sparkles, Heart } from 'lucide-react';
+import { Wind, Play, Pause, RotateCcw, Volume2, VolumeX, Lock, Crown } from 'lucide-react';
 import { soundEngine } from '../../utils/audioSynth';
 import { MEDITATION_TRACKS } from '../../data/initialData';
 import { MeditationTrack } from '../../types';
@@ -8,6 +8,7 @@ import { TranslationStrings } from '../../i18n/translations';
 interface RelaxationScreenProps {
   onAddMeditationMinutes: (minutes: number) => void;
   isPremiumUser: boolean;
+  onOpenSubscription: () => void;
   t: TranslationStrings;
 }
 
@@ -22,6 +23,7 @@ const BREATHING_PRESETS: Record<BreathingTechnique, { name: string; desc: string
 export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
   onAddMeditationMinutes,
   isPremiumUser,
+  onOpenSubscription,
   t,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'breathing' | 'meditation' | 'sounds'>('breathing');
@@ -105,6 +107,10 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
   };
 
   const handleSoundToggle = (soundType: 'rain' | 'waves' | 'singing_bowl' | 'binaural') => {
+    if (soundType === 'binaural' && !isPremiumUser) {
+      onOpenSubscription();
+      return;
+    }
     if (activeSound === soundType) {
       soundEngine.stopSoundscape(soundType);
       setActiveSound(null);
@@ -163,7 +169,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
             activeSubTab === 'breathing' ? 'bg-[#0369A1] text-white shadow-xs font-bold' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
-          Respiration
+          {t.relaxTabBreathing}
         </button>
         <button
           onClick={() => setActiveSubTab('meditation')}
@@ -171,7 +177,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
             activeSubTab === 'meditation' ? 'bg-[#0369A1] text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Méditation Guidée
+          {t.relaxTabMeditation}
         </button>
         <button
           onClick={() => setActiveSubTab('sounds')}
@@ -179,7 +185,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
             activeSubTab === 'sounds' ? 'bg-[#0369A1] text-white shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Sons Relaxants
+          {t.relaxTabSounds}
         </button>
       </div>
 
@@ -233,9 +239,9 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
                 {/* Center Core */}
                 <div className="w-40 h-40 rounded-full bg-gradient-to-br from-white via-sky-50/50 to-emerald-50/50 border border-slate-100 flex flex-col items-center justify-center space-y-1 p-2">
                   <span className="text-xs font-bold uppercase tracking-widest text-slate-500">
-                    {!isBreathingActive ? 'Prêt(e)' :
-                      breathPhase === 'inhale' ? 'Inspirez...' :
-                      breathPhase === 'hold1' || breathPhase === 'hold2' ? 'Maintenez...' : 'Expirez...'}
+                    {!isBreathingActive ? t.relaxReady :
+                      breathPhase === 'inhale' ? t.relaxInhale :
+                      breathPhase === 'hold1' || breathPhase === 'hold2' ? t.relaxHold : t.relaxExhale}
                   </span>
                   <span className="text-4xl font-extrabold text-slate-800 font-serif">
                     {!isBreathingActive ? '4-7-8' : breathTimer}
@@ -260,7 +266,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
                 }`}
               >
                 {isBreathingActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-white" />}
-                <span>{isBreathingActive ? 'Mettre en pause' : 'Commencer la session'}</span>
+                <span>{isBreathingActive ? t.relaxPauseSession : t.relaxStartSession}</span>
               </button>
 
               {isBreathingActive && (
@@ -317,33 +323,58 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {MEDITATION_TRACKS.map((track) => (
-              <div
-                key={track.id}
-                className="p-5 rounded-[28px] bg-white/90 backdrop-blur-md border border-white shadow-2xs hover:border-[#0369A1]/40 transition-all space-y-3 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#6EC6FF]/20 text-[#0369A1]">
-                      {track.category}
-                    </span>
-                    <span className="text-xs text-slate-700 font-bold">{track.durationMinutes} min</span>
+            {MEDITATION_TRACKS.map((track) => {
+              const isLocked = track.isPremium && !isPremiumUser;
+              return (
+                <div
+                  key={track.id}
+                  className={`p-5 rounded-[28px] bg-white/90 backdrop-blur-md border shadow-2xs transition-all space-y-3 flex flex-col justify-between ${
+                    isLocked ? 'border-amber-200/90' : 'border-white hover:border-[#0369A1]/40'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#6EC6FF]/20 text-[#0369A1]">
+                          {track.category}
+                        </span>
+                        {track.isPremium && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                            <Crown className="w-2.5 h-2.5" />
+                            <span>{t.proBadge}</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-slate-700 font-bold">{track.durationMinutes} min</span>
+                    </div>
+                    <h4 className="font-bold text-slate-900 text-sm mt-2">{track.title}</h4>
+                    <p className="text-xs text-slate-700 mt-1 leading-relaxed">{track.description}</p>
                   </div>
-                  <h4 className="font-bold text-slate-900 text-sm mt-2">{track.title}</h4>
-                  <p className="text-xs text-slate-700 mt-1 leading-relaxed">{track.description}</p>
-                </div>
 
-                <div className="pt-2">
-                  <button
-                    onClick={() => startMeditationSession(track)}
-                    className="w-full bg-[#6EC6FF]/20 hover:bg-[#6EC6FF]/30 text-[#0369A1] font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-[#0369A1]" />
-                    <span>Écouter ({track.durationMinutes} min)</span>
-                  </button>
+                  <div className="pt-2">
+                    {isLocked ? (
+                      <button
+                        type="button"
+                        onClick={onOpenSubscription}
+                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{t.proUnlockBtn}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startMeditationSession(track)}
+                        className="w-full bg-[#6EC6FF]/20 hover:bg-[#6EC6FF]/30 text-[#0369A1] font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-[#0369A1]" />
+                        <span>{t.relaxListenBtn} ({track.durationMinutes} min)</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -354,7 +385,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
           <div className="bg-white/90 backdrop-blur-md rounded-[32px] p-6 border border-white shadow-xs space-y-5">
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
               <Volume2 className="w-4 h-4 text-[#0369A1]" />
-              <span>Générateur d'ambiances sonores apaisantes</span>
+              <span>{t.relaxSoundsTitle}</span>
             </h3>
 
             {/* Volume Slider */}
@@ -420,13 +451,21 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
 
               <button
                 onClick={() => handleSoundToggle('binaural')}
-                className={`p-4.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                className={`p-4.5 rounded-2xl border text-left transition-all cursor-pointer relative ${
                   activeSound === 'binaural'
                     ? 'bg-[#DCC6E0]/50 border-purple-700 text-purple-950 font-bold shadow-2xs'
                     : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-900'
                 }`}
               >
-                <div className="text-2xl mb-1">🧠</div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-2xl">🧠</span>
+                  {!isPremiumUser && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>{t.proBadge}</span>
+                    </span>
+                  )}
+                </div>
                 <h4 className="font-bold text-xs">Ondes Alpha 10Hz</h4>
                 <p className="text-[11px] text-slate-700 font-normal mt-0.5">Sons binauraux favorisant le calme</p>
               </button>
@@ -441,7 +480,7 @@ export const RelaxationScreen: React.FC<RelaxationScreenProps> = ({
                 }}
                 className="w-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs py-2.5 rounded-xl transition-colors cursor-pointer"
               >
-                Couper tous les sons
+                {t.relaxStopSounds}
               </button>
             )}
           </div>

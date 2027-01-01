@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { EmergencyModal } from './components/EmergencyModal';
+import { LegalModal, LegalDocType } from './components/LegalModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { getLanguageMeta, getTranslations } from './i18n/translations';
 import { checkExistingPlaySubscription } from './services/playBilling';
@@ -21,8 +23,6 @@ import { ActiveTab, Challenge, EmergencyContact, JournalEntry, MoodLog, UserProf
 import {
   INITIAL_CHALLENGES,
   INITIAL_EMERGENCY_CONTACTS,
-  INITIAL_JOURNAL_ENTRIES,
-  INITIAL_MOOD_LOGS,
   INITIAL_USER_PROFILE,
 } from './data/initialData';
 import { resolveBackgroundTheme } from './data/wallpapers';
@@ -44,37 +44,53 @@ function getInitialTab(): ActiveTab {
   return param && VALID_TABS.includes(param) ? param : 'home';
 }
 
+function safeReadJson<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    if (!saved) return fallback;
+    return JSON.parse(saved) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const KNOWN_STORAGE_KEYS = [
+  'equilibre_user_profile',
+  'equilibre_mood_logs',
+  'equilibre_journal_entries',
+  'equilibre_challenges',
+  'equilibre_emergency_contacts',
+  'equilibre_chat_quota',
+];
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(getInitialTab);
   const [isEmergencyOpen, setIsEmergencyOpen] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
+  const [liveVoiceSupported, setLiveVoiceSupported] = useState(true);
   const [isMobileFrame, setIsMobileFrame] = useState(false);
   const [wallpaperFailed, setWallpaperFailed] = useState(false);
 
-  // App State with localStorage persistence
-  const [userProfile, setUserProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('equilibre_user_profile');
-    return saved ? JSON.parse(saved) : INITIAL_USER_PROFILE;
-  });
+  // App State with localStorage persistence (clean non-demo defaults on fresh install)
+  const [userProfile, setUserProfile] = useState<UserProfile>(() =>
+    safeReadJson<UserProfile>('equilibre_user_profile', INITIAL_USER_PROFILE)
+  );
 
-  const [moodLogs, setMoodLogs] = useState<MoodLog[]>(() => {
-    const saved = localStorage.getItem('equilibre_mood_logs');
-    return saved ? JSON.parse(saved) : INITIAL_MOOD_LOGS;
-  });
+  const [moodLogs, setMoodLogs] = useState<MoodLog[]>(() =>
+    safeReadJson<MoodLog[]>('equilibre_mood_logs', [])
+  );
 
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => {
-    const saved = localStorage.getItem('equilibre_journal_entries');
-    return saved ? JSON.parse(saved) : INITIAL_JOURNAL_ENTRIES;
-  });
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() =>
+    safeReadJson<JournalEntry[]>('equilibre_journal_entries', [])
+  );
 
-  const [challenges, setChallenges] = useState<Challenge[]>(() => {
-    const saved = localStorage.getItem('equilibre_challenges');
-    return saved ? JSON.parse(saved) : INITIAL_CHALLENGES;
-  });
+  const [challenges, setChallenges] = useState<Challenge[]>(() =>
+    safeReadJson<Challenge[]>('equilibre_challenges', INITIAL_CHALLENGES)
+  );
 
-  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>(() => {
-    const saved = localStorage.getItem('equilibre_emergency_contacts');
-    return saved ? JSON.parse(saved) : INITIAL_EMERGENCY_CONTACTS;
-  });
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>(() =>
+    safeReadJson<EmergencyContact[]>('equilibre_emergency_contacts', INITIAL_EMERGENCY_CONTACTS)
+  );
 
   // Sync state to localStorage
   useEffect(() => {
@@ -123,6 +139,24 @@ export default function App() {
         );
       }
     });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Detect backend capabilities (e.g. live voice WebSocket disabled on Netlify serverless)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.liveVoiceSupported === 'boolean') {
+          setLiveVoiceSupported(data.liveVoiceSupported);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable health endpoint — leave default unchanged
+      });
     return () => {
       active = false;
     };
@@ -182,11 +216,78 @@ export default function App() {
     setUserProfile(prev => ({ ...prev, ...updated }));
   };
 
+  const handleImportData = (payload: Record<string, unknown>): boolean => {
+    let restoredAny = false;
+
+    if (payload.userProfile && typeof payload.userProfile === 'object' && !Array.isArray(payload.userProfile)) {
+      const incoming = payload.userProfile as Record<string, unknown>;
+      const safePatch: Partial<UserProfile> = {};
+      if (typeof incoming.name === 'string') safePatch.name = incoming.name.slice(0, 60);
+      if (typeof incoming.avatar === 'string') safePatch.avatar = incoming.avatar.slice(0, 8);
+      if (typeof incoming.language === 'string') safePatch.language = incoming.language.slice(0, 10);
+      if (typeof incoming.companionName === 'string') safePatch.companionName = incoming.companionName.slice(0, 32);
+      if (typeof incoming.companionVoice === 'string') safePatch.companionVoice = incoming.companionVoice.slice(0, 32);
+      if (typeof incoming.backgroundTheme === 'string') safePatch.backgroundTheme = incoming.backgroundTheme.slice(0, 32);
+      if (typeof incoming.pinEnabled === 'boolean') safePatch.pinEnabled = incoming.pinEnabled;
+      if (typeof incoming.pinCode === 'string') safePatch.pinCode = incoming.pinCode.slice(0, 4);
+      if (typeof incoming.dailyStreak === 'number' && incoming.dailyStreak >= 0) {
+        safePatch.dailyStreak = Math.floor(incoming.dailyStreak);
+      }
+      if (typeof incoming.totalMeditationMinutes === 'number' && incoming.totalMeditationMinutes >= 0) {
+        safePatch.totalMeditationMinutes = Math.floor(incoming.totalMeditationMinutes);
+      }
+      if (typeof incoming.completedChallengesCount === 'number' && incoming.completedChallengesCount >= 0) {
+        safePatch.completedChallengesCount = Math.floor(incoming.completedChallengesCount);
+      }
+      safePatch.onboardingCompleted = true;
+      setUserProfile((prev) => ({ ...prev, ...safePatch }));
+      restoredAny = true;
+    }
+
+    if (Array.isArray(payload.moodLogs) && payload.moodLogs.length <= 5000) {
+      const valid = payload.moodLogs.filter(
+        (m): m is MoodLog =>
+          Boolean(m) && typeof m === 'object' && typeof m.id === 'string' && typeof m.score === 'number'
+      );
+      setMoodLogs(valid);
+      restoredAny = true;
+    }
+
+    if (Array.isArray(payload.journalEntries) && payload.journalEntries.length <= 5000) {
+      const valid = payload.journalEntries.filter(
+        (j): j is JournalEntry =>
+          Boolean(j) && typeof j === 'object' && typeof j.id === 'string' && typeof j.title === 'string'
+      );
+      setJournalEntries(valid);
+      restoredAny = true;
+    }
+
+    if (Array.isArray(payload.challenges) && payload.challenges.length <= 200) {
+      const valid = payload.challenges.filter(
+        (c): c is Challenge =>
+          Boolean(c) && typeof c === 'object' && typeof c.id === 'string' && typeof c.title === 'string'
+      );
+      if (valid.length > 0) setChallenges(valid);
+      restoredAny = true;
+    }
+
+    if (Array.isArray(payload.emergencyContacts) && payload.emergencyContacts.length <= 100) {
+      const valid = payload.emergencyContacts.filter(
+        (c): c is EmergencyContact =>
+          Boolean(c) && typeof c === 'object' && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.phone === 'string'
+      );
+      setEmergencyContacts(valid);
+      restoredAny = true;
+    }
+
+    return restoredAny;
+  };
+
   const handleResetAllData = () => {
-    localStorage.clear();
+    KNOWN_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
     setUserProfile(INITIAL_USER_PROFILE);
-    setMoodLogs(INITIAL_MOOD_LOGS);
-    setJournalEntries(INITIAL_JOURNAL_ENTRIES);
+    setMoodLogs([]);
+    setJournalEntries([]);
     setChallenges(INITIAL_CHALLENGES);
     setEmergencyContacts(INITIAL_EMERGENCY_CONTACTS);
   };
@@ -311,6 +412,7 @@ export default function App() {
             <RelaxationScreen
               onAddMeditationMinutes={handleAddMeditationMinutes}
               isPremiumUser={userProfile.isPremium}
+              onOpenSubscription={() => setActiveTab('profile')}
               t={t}
             />
           )}
@@ -334,6 +436,8 @@ export default function App() {
               onUpdateProfile={handleUpdateProfile}
               setActiveTab={setActiveTab}
               onOpenEmergency={() => setIsEmergencyOpen(true)}
+              onOpenSubscription={() => setActiveTab('profile')}
+              liveVoiceSupported={liveVoiceSupported}
               t={t}
               language={language}
             />
@@ -361,6 +465,8 @@ export default function App() {
               userProfile={userProfile}
               onUpdateProfile={handleUpdateProfile}
               onResetAllData={handleResetAllData}
+              onOpenLegal={(doc) => setLegalDoc(doc)}
+              onImportData={handleImportData}
               t={t}
             />
           )}
@@ -384,6 +490,21 @@ export default function App() {
         onAddContact={handleAddEmergencyContact}
         onDeleteContact={handleDeleteEmergencyContact}
         onSelectBreathing={() => setActiveTab('relaxation')}
+        t={t}
+      />
+
+      {/* First-Launch Onboarding Modal */}
+      <OnboardingModal
+        isOpen={userProfile.onboardingCompleted === false}
+        initialLanguage={language}
+        onComplete={handleUpdateProfile}
+        t={t}
+      />
+
+      {/* Legal Reader Modal */}
+      <LegalModal
+        doc={legalDoc}
+        onClose={() => setLegalDoc(null)}
         t={t}
       />
 

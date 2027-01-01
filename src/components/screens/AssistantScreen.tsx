@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Bot, Send, User, RefreshCw, Wind, Mic, MicOff, PhoneCall, PhoneOff, Pencil, Check, Volume2 } from 'lucide-react';
+import { Bot, Send, User, RefreshCw, Wind, Mic, MicOff, PhoneCall, PhoneOff, Pencil, Check, Volume2, Crown, Lock } from 'lucide-react';
 import { ChatMessage, MoodLog, ActiveTab, UserProfile } from '../../types';
 import { COMPANION_VOICES } from '../../data/initialData';
 import { getLanguageMeta, TranslationStrings } from '../../i18n/translations';
@@ -11,8 +11,43 @@ interface AssistantScreenProps {
   onUpdateProfile: (profile: Partial<UserProfile>) => void;
   setActiveTab: (tab: ActiveTab) => void;
   onOpenEmergency: () => void;
+  onOpenSubscription: () => void;
+  liveVoiceSupported?: boolean;
   t: TranslationStrings;
   language: string;
+}
+
+const FREE_DAILY_MESSAGES = 5;
+const CHAT_QUOTA_KEY = 'equilibre_chat_quota';
+
+function getTodayKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function readTodayChatCount(): number {
+  try {
+    const raw = localStorage.getItem(CHAT_QUOTA_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.date === getTodayKey() && typeof parsed.count === 'number' && parsed.count >= 0) {
+      return Math.floor(parsed.count);
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveTodayChatCount(count: number): void {
+  try {
+    localStorage.setItem(CHAT_QUOTA_KEY, JSON.stringify({ date: getTodayKey(), count }));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const QUICK_PROMPTS = [
@@ -29,11 +64,17 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   onUpdateProfile,
   setActiveTab,
   onOpenEmergency,
+  onOpenSubscription,
+  liveVoiceSupported = true,
   t,
   language,
 }) => {
   const companionName = (userProfile.companionName || 'Équilibre').trim();
   const companionVoice = userProfile.companionVoice || 'Zephyr';
+  const isPremium = Boolean(userProfile.isPremium);
+  const [dailyCount, setDailyCount] = useState<number>(() => readTodayChatCount());
+  const freeRemaining = Math.max(0, FREE_DAILY_MESSAGES - dailyCount);
+  const isQuotaReached = !isPremium && freeRemaining === 0;
 
   const buildWelcomeMessage = useCallback(
     (name: string) =>
@@ -237,6 +278,11 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
       return;
     }
 
+    if (!liveVoiceSupported) {
+      setLiveError(t.liveVoiceUnavailable);
+      return;
+    }
+
     setLiveError(null);
     setLiveStatus('connecting');
     userTranscriptAccRef.current = '';
@@ -400,6 +446,11 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
     const text = textToSend || input;
     if (!text.trim() || loading) return;
 
+    if (!isPremium && readTodayChatCount() >= FREE_DAILY_MESSAGES) {
+      setDailyCount(readTodayChatCount());
+      return;
+    }
+
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
       sender: 'user',
@@ -431,6 +482,12 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
 
       if (!response.ok || !data.text) {
         throw new Error(data.error || 'Réponse indisponible pour le moment.');
+      }
+
+      if (!isPremium) {
+        const nextCount = readTodayChatCount() + 1;
+        saveTodayChatCount(nextCount);
+        setDailyCount(nextCount);
       }
 
       const assistantMsg: ChatMessage = {
@@ -508,9 +565,12 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
           <button
             type="button"
             onClick={startLiveCall}
+            title={!liveVoiceSupported ? t.liveVoiceUnavailable : undefined}
             className={`px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
               liveStatus !== 'idle'
                 ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                : !liveVoiceSupported
+                ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
                 : 'bg-[#0369A1] hover:bg-sky-800 text-white'
             }`}
           >
@@ -733,36 +793,77 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Form */}
-      <div className="mt-3 pt-2 bg-white/92 backdrop-blur-md rounded-[28px] p-2 border border-white shadow-md shrink-0">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSendMessage();
-          }}
-          className="flex items-center gap-2"
-        >
-          <input
-            type="text"
-            placeholder={t.assistantPlaceholder}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            disabled={loading}
-            className="flex-1 text-xs p-3 rounded-2xl bg-white focus:bg-white focus:outline-none border border-slate-200 text-slate-950 placeholder-slate-500 font-serif"
-          />
+      {/* Free Daily Quota Counter / Upgrade Banner */}
+      {!isPremium && !isQuotaReached && (
+        <div className="mt-2 px-3 py-1 flex items-center justify-between text-[11px] font-semibold text-slate-700 shrink-0">
+          <span>
+            {freeRemaining}/{FREE_DAILY_MESSAGES} {t.assistantFreeRemaining}
+          </span>
           <button
-            type="submit"
-            disabled={!input.trim() || loading}
-            className={`p-3.5 rounded-2xl text-white font-bold transition-all cursor-pointer ${
-              !input.trim() || loading
-                ? 'bg-slate-400 opacity-70'
-                : 'bg-slate-900 hover:bg-slate-800 shadow-sm'
-            }`}
+            type="button"
+            onClick={onOpenSubscription}
+            className="text-[#0369A1] hover:underline flex items-center gap-1 cursor-pointer"
           >
-            <Send className="w-4 h-4" />
+            <Crown className="w-3 h-3" />
+            <span>{t.proBadge}</span>
           </button>
-        </form>
-      </div>
+        </div>
+      )}
+
+      {/* Input Form or Upgrade Prompt when Free Limit Reached */}
+      {isQuotaReached ? (
+        <div className="mt-3 p-4 rounded-[28px] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white border border-white/15 shadow-md space-y-2.5 shrink-0">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 rounded-xl bg-amber-400/20 text-amber-300 shrink-0">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold">{t.assistantFreeLimitTitle}</h4>
+              <p className="text-[11px] text-slate-200 leading-relaxed mt-0.5">
+                {t.assistantFreeLimitDesc}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSubscription}
+            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-[#6EC6FF] to-[#8BC34A] text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-95"
+          >
+            <Crown className="w-3.5 h-3.5" />
+            <span>{t.proUnlockBtn}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="mt-2 pt-2 bg-white/92 backdrop-blur-md rounded-[28px] p-2 border border-white shadow-md shrink-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSendMessage();
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              placeholder={t.assistantPlaceholder}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={loading}
+              className="flex-1 text-xs p-3 rounded-2xl bg-white focus:bg-white focus:outline-none border border-slate-200 text-slate-950 placeholder-slate-500 font-serif"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || loading}
+              className={`p-3.5 rounded-2xl text-white font-bold transition-all cursor-pointer ${
+                !input.trim() || loading
+                  ? 'bg-slate-400 opacity-70'
+                  : 'bg-slate-900 hover:bg-slate-800 shadow-sm'
+              }`}
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

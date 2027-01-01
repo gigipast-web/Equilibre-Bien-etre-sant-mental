@@ -80,6 +80,8 @@ export interface UserProfile {
   subscriptionPlan?: 'monthly' | 'annual';
   subscriptionSource?: 'play_billing' | 'trial_preview';
   playPurchaseToken?: string;
+  subscriptionExpiry?: string | null;
+  onboardingCompleted?: boolean;
   pinCode?: string;
   pinEnabled: boolean;
   dailyStreak: number;

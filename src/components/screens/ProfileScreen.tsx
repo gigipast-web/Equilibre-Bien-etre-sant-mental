@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { User, Lock, Crown, Shield, Download, RefreshCw, CheckCircle2, Sparkles, Heart, Globe, Bot, Volume2, Sun, Calendar, ExternalLink } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Lock, Crown, Shield, Download, Upload, FileText, RefreshCw, CheckCircle2, Heart, Globe, Bot, Volume2, Sun, Calendar, ExternalLink } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { COMPANION_VOICES } from '../../data/initialData';
 import { WEEKLY_LANDSCAPES, getWeeklyLandscape } from '../../data/wallpapers';
@@ -17,15 +17,20 @@ interface ProfileScreenProps {
   userProfile: UserProfile;
   onUpdateProfile: (profile: Partial<UserProfile>) => void;
   onResetAllData: () => void;
+  onOpenLegal: (doc: 'privacy' | 'terms') => void;
+  onImportData: (payload: Record<string, unknown>) => boolean;
   t: TranslationStrings;
 }
 
 const AVATAR_OPTIONS = ['🌿', '🌸', '🌊', '☀️', '🧘', '🕊️', '✨'];
+const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   userProfile,
   onUpdateProfile,
   onResetAllData,
+  onOpenLegal,
+  onImportData,
   t,
 }) => {
   const [name, setName] = useState(userProfile.name);
@@ -47,7 +52,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [playCatalog, setPlayCatalog] = useState<PlayCatalogResult | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingMessage, setBillingMessage] = useState<string | null>(null);
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const thisWeekLandscape = getWeeklyLandscape();
+
+  useEffect(() => {
+    setName(userProfile.name);
+    setAvatar(userProfile.avatar);
+    setLanguage(userProfile.language || 'fr');
+    setCompanionName(userProfile.companionName || 'Équilibre');
+    setCompanionVoice(userProfile.companionVoice || 'Zephyr');
+    setBackgroundTheme(userProfile.backgroundTheme || 'weekly');
+    setPinEnabled(userProfile.pinEnabled);
+    setPinCode(userProfile.pinCode || '');
+  }, [
+    userProfile.name,
+    userProfile.avatar,
+    userProfile.language,
+    userProfile.companionName,
+    userProfile.companionVoice,
+    userProfile.backgroundTheme,
+    userProfile.pinEnabled,
+    userProfile.pinCode,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -169,16 +196,73 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   };
 
+  const readStoredJson = (key: string, fallback: unknown) => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
   const handleExportData = () => {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(
-      JSON.stringify(localStorage.getItem('equilibre_state') || {}, null, 2)
-    );
+    const rawProfile = readStoredJson('equilibre_user_profile', userProfile) as Record<string, unknown>;
+    const sanitizedProfile = { ...rawProfile };
+    delete sanitizedProfile.playPurchaseToken;
+
+    const backupPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      userProfile: sanitizedProfile,
+      moodLogs: readStoredJson('equilibre_mood_logs', []),
+      journalEntries: readStoredJson('equilibre_journal_entries', []),
+      challenges: readStoredJson('equilibre_challenges', []),
+      emergencyContacts: readStoredJson('equilibre_emergency_contacts', []),
+    };
+
+    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `equilibre_sauvegarde_${new Date().toISOString().split('T')[0]}.json`);
+    downloadAnchor.href = url;
+    downloadAnchor.download = `equilibre_sauvegarde_${new Date().toISOString().split('T')[0]}.json`;
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImportStatus(null);
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setImportStatus({ ok: false, message: t.importError });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setImportStatus({ ok: false, message: t.importError });
+          return;
+        }
+        const restored = onImportData(parsed as Record<string, unknown>);
+        setImportStatus({
+          ok: restored,
+          message: restored ? t.importSuccess : t.importError,
+        });
+      } catch {
+        setImportStatus({ ok: false, message: t.importError });
+      }
+    };
+    reader.onerror = () => {
+      setImportStatus({ ok: false, message: t.importError });
+    };
+    reader.readAsText(file);
   };
 
   return (
@@ -631,25 +715,84 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <div className="bg-white/92 backdrop-blur-md rounded-[32px] p-6 border border-white shadow-xs space-y-3">
         <h3 className="font-bold text-slate-950 text-sm font-serif">{t.dataManagement}</h3>
 
-        <div className="flex gap-2.5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={handleImportFile}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
+            type="button"
             onClick={handleExportData}
-            className="flex-1 p-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold border border-slate-300 flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+            className="p-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold border border-slate-300 flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
           >
             <Download className="w-4 h-4 text-[#0369A1]" />
             <span>{t.exportData}</span>
           </button>
 
           <button
-            onClick={() => {
-              if (window.confirm(t.resetConfirm)) {
-                onResetAllData();
-              }
-            }}
-            className="p-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 flex items-center justify-center gap-2 cursor-pointer"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="p-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold border border-slate-300 flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
           >
-            <RefreshCw className="w-4 h-4" />
-            <span>{t.resetData}</span>
+            <Upload className="w-4 h-4 text-[#0369A1]" />
+            <span>{t.importData}</span>
+          </button>
+        </div>
+
+        {importStatus && (
+          <div
+            className={`p-3 rounded-xl text-xs font-semibold border ${
+              importStatus.ok
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+          >
+            {importStatus.message}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm(t.resetConfirm)) {
+              onResetAllData();
+            }
+          }}
+          className="w-full p-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <RefreshCw className="w-4 h-4" />
+          <span>{t.resetData}</span>
+        </button>
+      </div>
+
+      {/* Legal Information */}
+      <div className="bg-white/92 backdrop-blur-md rounded-[32px] p-6 border border-white shadow-xs space-y-3">
+        <h3 className="font-bold text-slate-950 text-sm font-serif flex items-center gap-2">
+          <Shield className="w-4 h-4 text-[#0369A1]" />
+          <span>{t.legalTitle}</span>
+        </h3>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenLegal('privacy')}
+            className="p-3 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold border border-slate-200 flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="truncate">{t.privacyPolicy}</span>
+            <Shield className="w-3.5 h-3.5 text-[#0369A1] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenLegal('terms')}
+            className="p-3 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold border border-slate-200 flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="truncate">{t.termsOfUse}</span>
+            <FileText className="w-3.5 h-3.5 text-[#0369A1] shrink-0" />
           </button>
         </div>
       </div>

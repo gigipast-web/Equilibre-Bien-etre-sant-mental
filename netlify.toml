@@ -22,6 +22,11 @@
   to = "/.netlify/functions/health"
   status = 200
 
+[[redirects]]
+  from = "/api/verify-play-subscription"
+  to = "/.netlify/functions/verify-play-subscription"
+  status = 200
+
 # SPA fallback for deep links & PWA shortcuts
 [[redirects]]
   from = "/*"

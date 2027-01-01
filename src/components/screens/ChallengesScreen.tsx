@@ -66,8 +66,8 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
               <Trophy className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-semibold text-base font-serif">Niveau 2 : Adepte de l'Équilibre</h3>
-              <p className="text-xs text-[#6EC6FF] font-mono">{totalXP} XP cumulés</p>
+              <h3 className="font-semibold text-base font-serif">{t.challengesTitle}</h3>
+              <p className="text-xs text-[#6EC6FF] font-mono">{totalXP} {t.challengesXpSuffix}</p>
             </div>
           </div>
           <span className="text-xl font-bold font-serif text-white">{completedCount}/{totalCount}</span>
@@ -82,8 +82,8 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
             />
           </div>
           <div className="flex justify-between text-[11px] text-slate-100 font-medium">
-            <span>{progressPercent}% des défis réussis aujourd'hui</span>
-            <span className="text-[#A3E635] font-bold">+50 XP au niveau suivant</span>
+            <span>{progressPercent}% {t.challengesCompletedToday}</span>
+            <span className="text-[#A3E635] font-bold">{t.challengesNextLevel}</span>
           </div>
         </div>
       </div>
@@ -98,7 +98,7 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
               : 'bg-white/90 backdrop-blur-md text-slate-800 border border-white hover:bg-white'
           }`}
         >
-          Tous les défis
+          {t.challengesAll}
         </button>
         <button
           onClick={() => setSelectedCategory('mouvement')}
@@ -108,7 +108,7 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
               : 'bg-white/90 backdrop-blur-md text-slate-800 border border-white hover:bg-white'
           }`}
         >
-          🏃🏼‍♂️ Mouvement
+          🏃🏼‍♂️ {t.challengesMovement}
         </button>
         <button
           onClick={() => setSelectedCategory('hydratation')}
@@ -118,7 +118,7 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
               : 'bg-white/90 backdrop-blur-md text-slate-800 border border-white hover:bg-white'
           }`}
         >
-          💧 Hydratation
+          💧 {t.challengesHydration}
         </button>
         <button
           onClick={() => setSelectedCategory('sommeil')}
@@ -128,7 +128,7 @@ export const ChallengesScreen: React.FC<ChallengesScreenProps> = ({
               : 'bg-white/90 backdrop-blur-md text-slate-800 border border-white hover:bg-white'
           }`}
         >
-          🌙 Sommeil & Pause
+          🌙 {t.challengesSleep}
         </button>
       </div>
 

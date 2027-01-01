@@ -1,18 +1,19 @@
 import { Challenge, EmergencyContact, JournalEntry, MeditationTrack, MoodLog, UserProfile } from '../types';
 
 export const INITIAL_USER_PROFILE: UserProfile = {
-  name: 'Alex',
+  name: '',
   avatar: '🌿',
   language: 'fr',
   companionName: 'Équilibre',
   companionVoice: 'Zephyr',
   backgroundTheme: 'weekly',
   isPremium: false,
+  onboardingCompleted: false,
   pinCode: '',
   pinEnabled: false,
-  dailyStreak: 5,
-  totalMeditationMinutes: 45,
-  completedChallengesCount: 12,
+  dailyStreak: 0,
+  totalMeditationMinutes: 0,
+  completedChallengesCount: 0,
 };
 
 export const COMPANION_VOICES = [
